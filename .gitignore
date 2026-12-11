@@ -1,0 +1,21 @@
+node_modules/
+.next/
+dist/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# runtime data (user documents, database, model cache)
+data/
+server/data/
+.cache/
+
+.DS_Store
+Thumbs.db
+*.log
+coverage/

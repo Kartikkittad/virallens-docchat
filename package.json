@@ -1,0 +1,23 @@
+{
+  "name": "virallens-docchat",
+  "private": true,
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "concurrently -k -n server,web -c blue,magenta \"npm run start -w server\" \"npm run start -w web\"",
+    "test": "npm run test -w server",
+    "typecheck": "npm run typecheck -w server && npx -w web tsc --noEmit",
+    "setup": "node scripts/setup.mjs",
+    "go": "npm install && node scripts/setup.mjs && npm run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0"
+  },
+  "engines": {
+    "node": ">=20.10"
+  }
+}
