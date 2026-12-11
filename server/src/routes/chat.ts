@@ -70,7 +70,19 @@ export function chatRouter(db: DB) {
     const msgs = db
       .prepare("SELECT id, role, content, status, citations, created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at, rowid")
       .all(c.id, req.userId) as MessageRow[];
-    res.json({ ...c, messages: msgs.map(publicMessage) });
+    // Flag citations whose passage no longer exists (document deleted or replaced by a newer version).
+    const live = new Set(
+      (
+        db
+          .prepare("SELECT c.id FROM chunks c JOIN versions v ON v.id = c.version_id WHERE c.user_id = ? AND v.is_current = 1")
+          .all(req.userId) as { id: number }[]
+      ).map((r) => r.id),
+    );
+    const messages = msgs.map(publicMessage).map((m) => ({
+      ...m,
+      citations: (m.citations as { chunkId: number }[]).map((ct) => ({ ...ct, stale: !live.has(ct.chunkId) })),
+    }));
+    res.json({ ...c, messages });
   });
 
   r.delete("/:id", (req, res) => {
