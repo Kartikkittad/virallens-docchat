@@ -89,7 +89,10 @@ export function blocksFromLines(lines: Line[], page: number, bodySize: number): 
       }
     }
     const text = line.cells.map((c) => c.text).join("  ");
-    const isHeading = line.size >= bodySize * 1.25 && text.length < 140 && /[A-Za-z]/.test(text);
+    const letters = text.replace(/[^A-Za-z]/g, "");
+    // Larger font, or a short ALL-CAPS line ("TERMINATION", "PAYMENT TERMS") which many documents use at body size.
+    const isCapsHeading = letters.length >= 4 && letters === letters.toUpperCase() && text.split(/\s+/).length <= 8 && line.cells.length === 1;
+    const isHeading = (line.size >= bodySize * 1.25 && text.length < 140 && /[A-Za-z]/.test(text)) || isCapsHeading;
     if (isHeading) {
       flush();
       const prev = blocks[blocks.length - 1];
@@ -116,25 +119,34 @@ function median(xs: number[]) {
 
 export async function extractPdf(data: Uint8Array, maxPages: number): Promise<Extracted> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await pdfjs.getDocument({ data, useSystemFonts: false, isEvalSupported: false, disableFontFace: true, verbosity: 0 }).promise;
+  const task = pdfjs.getDocument({ data, useSystemFonts: false, disableFontFace: true, verbosity: 0 });
   const warnings: string[] = [];
-  const pageCount = doc.numPages;
-  if (pageCount > maxPages) throw new Error(`This PDF has ${pageCount} pages; the limit is ${maxPages}.`);
-
   const pages: Line[][] = [];
-  for (let p = 1; p <= pageCount; p++) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    const items: Item[] = [];
-    for (const raw of content.items) {
-      if (!("str" in raw)) continue;
-      const t = raw.transform as number[];
-      items.push({ str: raw.str, x: t[4], y: t[5], w: raw.width, size: Math.max(1, Math.hypot(t[2], t[3]) || raw.height || 10) });
+  let pageCount: number;
+  try {
+    const doc = await task.promise;
+    pageCount = doc.numPages;
+    if (pageCount > maxPages) throw new Error(`This PDF has ${pageCount} pages; the limit is ${maxPages}.`);
+    for (let p = 1; p <= pageCount; p++) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      const items: Item[] = [];
+      for (const raw of content.items) {
+        if (!("str" in raw)) continue;
+        const t = raw.transform as number[];
+        items.push({ str: raw.str, x: t[4], y: t[5], w: raw.width, size: Math.max(1, Math.hypot(t[2], t[3]) || raw.height || 10) });
+      }
+      pages.push(linesFromItems(items));
+      page.cleanup();
     }
-    pages.push(linesFromItems(items));
-    page.cleanup();
+  } catch (e) {
+    const name = (e as Error).name;
+    if (name === "PasswordException") throw new Error("This PDF is password-protected. Remove the password and upload it again.");
+    if (name === "InvalidPDFException") throw new Error("This file is not a valid PDF or is damaged.");
+    throw e;
+  } finally {
+    await task.destroy();
   }
-  await doc.destroy();
 
   // Drop running headers/footers: the first/last line of a page repeated on most pages (page numbers normalised).
   const key = (l?: Line) => (l ? l.cells.map((c) => c.text).join(" ").replace(/\d+/g, "#").toLowerCase() : "");
