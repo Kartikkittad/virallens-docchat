@@ -19,4 +19,4 @@ server/data/
 Thumbs.db
 *.log
 coverage/
-server/.test-data/
+.test-data/
